@@ -394,6 +394,7 @@ p, small { color: var(--muted); }
   .challenge-item { flex-direction: column; }
 }
 
+.shirt-filters { display: grid; grid-template-columns: 1fr 200px; gap: 10px; margin-bottom: 12px; }
 .ranking-actions-col { text-align: right; }
 .ranking-actions { align-items: center; }
 .ranking-shirt {

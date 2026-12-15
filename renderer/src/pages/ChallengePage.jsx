@@ -152,6 +152,8 @@ function birthdayOccurrenceKey(athlete) {
   return `${athlete.id}:${nextDate}`;
 }
 
+const closedShirtModal = { open: false, athleteId: null, athleteName: '', shirtSize: '', delivered: true, saving: false };
+
 export function ChallengePage({ user, challenge, onBack, onUpdated, onUserUpdated }) {
   const [tab, setTab] = useState('athletes');
   const [athletes, setAthletes] = useState([]);
@@ -173,7 +175,9 @@ export function ChallengePage({ user, challenge, onBack, onUpdated, onUserUpdate
   const [message, setMessage] = useState('');
   const [accountForm, setAccountForm] = useState({ name: user.name || '', username: user.username || '', newPassword: '' });
   const [savingAccount, setSavingAccount] = useState(false);
-  const [shirtModal, setShirtModal] = useState({ open: false, athleteId: null, athleteName: '', saving: false });
+  const [shirtModal, setShirtModal] = useState(closedShirtModal);
+  const [shirtSearch, setShirtSearch] = useState('');
+  const [shirtFilter, setShirtFilter] = useState('all');
   const [financeModal, setFinanceModal] = useState({ open: false, athleteId: null, athleteName: '', loading: false, data: null, error: '' });
   const [profileEdit, setProfileEdit] = useState({ active: false, saving: false, form: emptyAthlete });
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -204,6 +208,15 @@ export function ChallengePage({ user, challenge, onBack, onUpdated, onUserUpdate
     if (q.length < 2) return [];
     return athletes.filter((a) => String(a.name || '').toLowerCase().includes(q));
   }, [athletes, profileSearch]);
+
+  const shirtRows = useMemo(() => {
+    const q = shirtSearch.trim().toLowerCase();
+    return (shirtsDashboard?.rows || []).filter((row) => {
+      if (shirtFilter === 'pending' && row.shirt_delivered_at) return false;
+      if (shirtFilter === 'delivered' && !row.shirt_delivered_at) return false;
+      return !q || String(row.name || '').toLowerCase().includes(q);
+    });
+  }, [shirtsDashboard, shirtSearch, shirtFilter]);
 
   const athleteActivities = useMemo(() => {
     if (!selectedAthleteId) return [];
@@ -366,10 +379,8 @@ export function ChallengePage({ user, challenge, onBack, onUpdated, onUserUpdate
   }, [birthdayModalOpen]);
 
   useEffect(() => {
-    if (tab !== 'profile' && shirtModal.open) {
-      closeShirtDeliveryModal();
-    }
-  }, [tab, shirtModal.open]);
+    closeShirtDeliveryModal();
+  }, [tab]);
 
   async function loadProfile(athleteId) {
     setSelectedAthleteId(athleteId);
@@ -550,12 +561,19 @@ export function ChallengePage({ user, challenge, onBack, onUpdated, onUserUpdate
     await reload();
   }
 
-  function openShirtDeliveryModal(athlete) {
-    setShirtModal({ open: true, athleteId: athlete.id, athleteName: athlete.name || '', saving: false });
+  function openShirtDeliveryModal(athlete, delivered = true) {
+    setShirtModal({
+      open: true,
+      athleteId: athlete.id,
+      athleteName: athlete.name || '',
+      shirtSize: athlete.shirt_size || '',
+      delivered,
+      saving: false
+    });
   }
 
   function closeShirtDeliveryModal() {
-    setShirtModal({ open: false, athleteId: null, athleteName: '', saving: false });
+    setShirtModal(closedShirtModal);
   }
 
   async function confirmShirtDelivery() {
@@ -564,14 +582,14 @@ export function ChallengePage({ user, challenge, onBack, onUpdated, onUserUpdate
     setError('');
     setMessage('');
     try {
-      await callApi('markShirtDelivered', { userId: user.id, athleteId: shirtModal.athleteId, delivered: true });
-      setMessage('Entrega de camisa registrada com sucesso.');
+      await callApi('markShirtDelivered', { userId: user.id, athleteId: shirtModal.athleteId, delivered: shirtModal.delivered });
+      setMessage(shirtModal.delivered ? 'Entrega de camisa registrada com sucesso.' : 'Entrega de camisa desfeita.');
       if (selectedAthleteId) {
         await loadProfile(selectedAthleteId);
       }
       await reload();
     } catch (err) {
-      setError(err.message || 'Falha ao confirmar entrega da camisa.');
+      setError(err.message || 'Falha ao atualizar entrega da camisa.');
     } finally {
       closeShirtDeliveryModal();
     }
@@ -1142,6 +1160,44 @@ export function ChallengePage({ user, challenge, onBack, onUpdated, onUserUpdate
                 </article>
               </div>
 
+              <h4>Entrega por atleta</h4>
+              <div className="shirt-filters">
+                <label>Buscar atleta<input value={shirtSearch} onChange={(e) => setShirtSearch(e.target.value)} placeholder="Nome do atleta" /></label>
+                <label>Situação
+                  <select value={shirtFilter} onChange={(e) => setShirtFilter(e.target.value)}>
+                    <option value="all">Todas</option>
+                    <option value="pending">Pendentes</option>
+                    <option value="delivered">Entregues</option>
+                  </select>
+                </label>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Atleta</th><th>Tamanho</th><th>Situação</th><th>Ação</th></tr></thead>
+                  <tbody>
+                    {shirtRows.length === 0 && <tr><td colSpan="4">Nenhum atleta encontrado.</td></tr>}
+                    {shirtRows.map((row) => (
+                      <tr key={row.id}>
+                        <td>{row.name}</td>
+                        <td>{row.shirt_size || '-'}</td>
+                        <td>
+                          {row.shirt_delivered_at
+                            ? <span className="status-badge status-paid">Entregue em {asDate(row.shirt_delivered_at)}</span>
+                            : <span className="status-badge status-warning">Pendente</span>}
+                        </td>
+                        <td>
+                          {row.shirt_delivered_at ? (
+                            <button className="btn-secondary" type="button" onClick={() => openShirtDeliveryModal(row, false)}>Desfazer</button>
+                          ) : (
+                            <button className="btn-primary btn-inline" type="button" onClick={() => openShirtDeliveryModal(row)}><PackageCheck size={15} />Entregar</button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
               <h4>Grade de tamanhos</h4>
               <div className="table-wrap">
                 <table>
@@ -1202,8 +1258,12 @@ export function ChallengePage({ user, challenge, onBack, onUpdated, onUserUpdate
           {shirtModal.open && (
             <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) closeShirtDeliveryModal(); }}>
               <div className="modal-box">
-                <h3>Confirmar entrega</h3>
-                <p>Confirmar entrega da camisa para <strong>{shirtModal.athleteName}</strong>?</p>
+                <h3>{shirtModal.delivered ? 'Confirmar entrega' : 'Desfazer entrega'}</h3>
+                {shirtModal.delivered ? (
+                  <p>Confirmar entrega da camisa <strong>({shirtModal.shirtSize || 'tamanho não informado'})</strong> para <strong>{shirtModal.athleteName}</strong>?</p>
+                ) : (
+                  <p>Marcar a camisa de <strong>{shirtModal.athleteName}</strong> como pendente novamente? A data da entrega será apagada.</p>
+                )}
                 <div className="actions">
                   <button className="btn-primary" type="button" onClick={confirmShirtDelivery} disabled={shirtModal.saving}>
                     {shirtModal.saving ? 'Confirmando...' : 'Confirmar'}
